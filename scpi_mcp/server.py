@@ -65,6 +65,8 @@ def _raw_instrument(bench: Bench, name: str) -> Instrument:
 
 
 def _error_code(response: str) -> int:
+    if "no error" in response.lower():
+        return 0  # some instruments answer just "No Error"
     try:
         return int(response.split(",", 1)[0])
     except ValueError:
