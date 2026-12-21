@@ -1,0 +1,273 @@
+#!/usr/bin/env python
+"""MCP tools and HTTP application."""
+
+import hmac
+import logging
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from typing import Any, Optional
+
+from mcp.server import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
+from mcp.server.transport_security import TransportSecuritySettings
+from mcp.types import ToolAnnotations
+from starlette.responses import JSONResponse
+
+from . import __version__
+from .config import LOOPBACK_HOSTS, Config
+from .schema import bind_arguments, command_schema, return_schema, to_json
+from .session import Bench, Instrument, InstrumentError
+
+logger = logging.getLogger(__name__)
+
+INSTRUCTIONS = """\
+Controls the lab instruments on an electronics bench through SCPI.
+
+Workflow:
+1. list_instruments to see what is connected.
+2. list_commands / describe_command to find a driver command and its parameters.
+3. call to run it. Driver commands validate ranges and convert units/enums.
+Many commands are getters and setters at once: omit the value parameter to
+query the instrument, pass it to change the setting.
+
+If no driver command exists, use scpi_query / scpi_write with raw SCPI from the
+instrument's programming manual, then check scpi_errors.
+
+Values are SI units (V, A, W, Hz, s, Ohm) unless a docstring says otherwise.
+Commands that switch outputs or change voltages/currents act on real hardware:
+check the current state first and confirm with the user before enabling outputs.
+"""
+
+READ_ONLY = ToolAnnotations(read_only_hint=True, open_world_hint=False)
+WRITES = ToolAnnotations(
+    read_only_hint=False, destructive_hint=True, open_world_hint=False
+)
+
+
+def _fail(e: Exception) -> ToolError:
+    if isinstance(e, ToolError):
+        return e
+    if isinstance(e, TimeoutError):
+        return ToolError(
+            f"instrument did not answer in time ({e}); the connection was reset"
+        )
+    if isinstance(e, (InstrumentError, ValueError)):
+        return ToolError(str(e))
+    logger.exception("tool failed")
+    return ToolError(f"{type(e).__name__}: {e}")
+
+
+def _raw_instrument(bench: Bench, name: str) -> Instrument:
+    instrument = bench[name]
+    if not instrument.config.allow_raw:
+        raise InstrumentError(f"raw SCPI access is disabled for {name}")
+    return instrument
+
+
+def _error_code(response: str) -> int:
+    try:
+        return int(response.split(",", 1)[0])
+    except ValueError:
+        return -1
+
+
+def build_server(config: Config, bench: Bench) -> MCPServer:
+    @asynccontextmanager
+    async def lifespan(server: MCPServer) -> AsyncIterator[dict]:
+        try:
+            yield {}
+        finally:
+            bench.close()
+
+    mcp = MCPServer(
+        "scpi-bench",
+        version=__version__,
+        instructions=INSTRUCTIONS,
+        lifespan=lifespan,
+        log_level=config.server.log_level.upper(),
+    )
+
+    @mcp.tool(annotations=READ_ONLY)
+    def list_instruments(identify: bool = False) -> list[dict[str, Any]]:
+        """List the configured instruments.
+
+        With `identify` every instrument is queried for its *IDN? string, which
+        also verifies that it is reachable.
+        """
+        result = []
+        for instrument in bench.instruments.values():
+            entry = {
+                "name": instrument.name,
+                "class": instrument.cls.__name__,
+                "description": instrument.config.description,
+                "address": instrument.config.address,
+                "connected": instrument.connected,
+                "allow_raw": instrument.config.allow_raw,
+            }
+            if identify:
+                try:
+                    entry["identification"] = instrument.identify()
+                except Exception as e:
+                    entry["error"] = str(_fail(e))
+            elif instrument.identification:
+                entry["identification"] = instrument.identification
+            result.append(entry)
+        return result
+
+    @mcp.tool(annotations=READ_ONLY)
+    def list_commands(instrument: str, filter: Optional[str] = None) -> list[str]:
+        """List the driver commands of an instrument as "name: summary".
+
+        `filter` keeps only commands whose name or summary contains it
+        (case-insensitive), e.g. "voltage" or "trigger".
+        """
+        try:
+            commands = bench[instrument].commands()
+        except Exception as e:
+            raise _fail(e) from None
+        needle = (filter or "").lower()
+        return [
+            f"{name}: {command.summary}"
+            for name, command in commands.items()
+            if needle in name.lower() or needle in command.summary.lower()
+        ]
+
+    @mcp.tool(annotations=READ_ONLY)
+    def describe_command(instrument: str, command: str) -> dict[str, Any]:
+        """Show the documentation, parameter schema and return type of a command."""
+        try:
+            cmd = bench[instrument].command(command)
+        except Exception as e:
+            raise _fail(e) from None
+        return {
+            "name": cmd.name,
+            "signature": f"{cmd.name}{cmd.signature}".replace("(self, ", "(").replace(
+                "(self)", "()"
+            ),
+            "doc": cmd.doc,
+            "parameters": command_schema(cmd),
+            "returns": return_schema(cmd),
+        }
+
+    @mcp.tool(annotations=WRITES)
+    def call(
+        instrument: str, command: str, args: Optional[dict[str, Any]] = None
+    ) -> dict[str, Any]:
+        """Run a driver command on an instrument.
+
+        `args` maps parameter names to JSON values as described by
+        describe_command; enums are passed by member name. Returns
+        {"result": <converted return value>}.
+        """
+        try:
+            inst = bench[instrument]
+            cmd = inst.command(command)
+            kwargs = bind_arguments(cmd, args or {})
+            return {"result": to_json(inst.call(cmd, kwargs))}
+        except Exception as e:
+            raise _fail(e) from None
+
+    @mcp.tool(annotations=WRITES)
+    def scpi_query(instrument: str, command: str, binary: bool = False) -> Any:
+        """Send a raw SCPI query and return the response.
+
+        Use `binary` for queries answering with an IEEE-488.2 binary block
+        (e.g. waveform data), the result is then base64 encoded.
+        """
+        try:
+            inst = _raw_instrument(bench, instrument)
+            if binary:
+                return to_json(inst.run(lambda d: d.scpi_query_binary(command)))
+            return inst.run(lambda d: d.scpi_query(command))
+        except Exception as e:
+            raise _fail(e) from None
+
+    @mcp.tool(annotations=WRITES)
+    def scpi_write(instrument: str, command: str) -> str:
+        """Send a raw SCPI command that has no response. Check scpi_errors after."""
+        try:
+            inst = _raw_instrument(bench, instrument)
+            inst.run(lambda d: d.scpi_write(command))
+            return "ok"
+        except Exception as e:
+            raise _fail(e) from None
+
+    @mcp.tool(annotations=READ_ONLY)
+    def scpi_errors(instrument: str, limit: int = 20) -> list[str]:
+        """Read and clear the instrument error queue (SYST:ERR?).
+
+        Returns the queued errors, an empty list means no errors.
+        """
+
+        def read(driver) -> list[str]:
+            errors = []
+            for _ in range(limit):
+                response = driver.scpi_query("SYST:ERR?")
+                if _error_code(response) == 0:
+                    break
+                errors.append(response)
+            return errors
+
+        try:
+            return _raw_instrument(bench, instrument).run(read)
+        except Exception as e:
+            raise _fail(e) from None
+
+    @mcp.tool(annotations=READ_ONLY)
+    def disconnect(instrument: str) -> str:
+        """Close the connection to an instrument, the next call reconnects.
+
+        Useful after communication errors or when the instrument was power cycled.
+        """
+        try:
+            bench[instrument].close()
+            return "disconnected"
+        except Exception as e:
+            raise _fail(e) from None
+
+    return mcp
+
+
+class BearerTokenMiddleware:
+    """Reject HTTP requests without `Authorization: Bearer <token>`."""
+
+    def __init__(self, app, token: str):
+        self.app = app
+        self.expected = f"Bearer {token}".encode()
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http":
+            headers = dict(scope["headers"])
+            if not hmac.compare_digest(headers.get(b"authorization", b""), self.expected):
+                response = JSONResponse(
+                    {"error": "unauthorized"},
+                    status_code=401,
+                    headers={"WWW-Authenticate": "Bearer"},
+                )
+                await response(scope, receive, send)
+                return
+        await self.app(scope, receive, send)
+
+
+def _transport_security(config: Config) -> Optional[TransportSecuritySettings]:
+    server = config.server
+    if server.allowed_hosts:
+        return TransportSecuritySettings(
+            enable_dns_rebinding_protection=True, allowed_hosts=server.allowed_hosts
+        )
+    if server.host in LOOPBACK_HOSTS:
+        return None  # SDK default: only localhost
+    # listening on the network without an allowlist, the token protects it
+    return TransportSecuritySettings(enable_dns_rebinding_protection=False)
+
+
+def build_app(config: Config, mcp: MCPServer):
+    app = mcp.streamable_http_app(
+        streamable_http_path=config.server.path,
+        transport_security=_transport_security(config),
+    )
+    token = config.server.token
+    if token is None:
+        logger.warning("no token set in $%s, the server is unprotected", config.server.token_env)
+        return app
+    return BearerTokenMiddleware(app, token)
