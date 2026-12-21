@@ -101,16 +101,16 @@ def build_server(config: Config, bench: Bench) -> MCPServer:
                 "class": instrument.cls.__name__,
                 "description": instrument.config.description,
                 "address": instrument.config.address,
-                "connected": instrument.connected,
                 "allow_raw": instrument.config.allow_raw,
             }
             if identify:
                 try:
-                    entry["identification"] = instrument.identify()
+                    instrument.identify()
                 except Exception as e:
                     entry["error"] = str(_fail(e))
-            elif instrument.identification:
+            if instrument.identification:
                 entry["identification"] = instrument.identification
+            entry["connected"] = instrument.connected
             result.append(entry)
         return result
 
