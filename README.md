@@ -1,0 +1,99 @@
+# scpi-mcp
+
+An [MCP](https://modelcontextprotocol.io) server that makes the lab instruments
+supported by the [SCPI](https://github.com/peterzuger/SCPI) library available
+to LLM clients over HTTP. It is meant to run on a small computer next to the
+bench (e.g. a Raspberry Pi) with the instruments attached.
+
+Instruments are listed in a config file. All driver classes of the SCPI library
+are discovered automatically, so a new driver is usable without changes here.
+
+## Tools
+
+| Tool               | Purpose                                                   |
+|:-------------------|:----------------------------------------------------------|
+| `list_instruments` | Configured instruments, optionally with `*IDN?`           |
+| `list_commands`    | Driver commands of an instrument, filterable              |
+| `describe_command` | Documentation and JSON schema of a command's parameters   |
+| `call`             | Run a driver command                                      |
+| `scpi_query`       | Raw SCPI query (text or binary block)                     |
+| `scpi_write`       | Raw SCPI command                                          |
+| `scpi_errors`      | Read and clear the error queue (`SYST:ERR?`)              |
+| `disconnect`       | Close an instrument connection, the next call reconnects  |
+
+Calls to the same instrument are serialized. After a timeout or communication
+error the connection is closed and reopened by the next call.
+
+## Installation
+
+```sh
+python3 -m venv .venv
+.venv/bin/pip install -e .
+```
+
+For development against a local checkout of the SCPI library:
+
+```sh
+.venv/bin/pip install -e ../SCPI -e .
+```
+
+The user running the server needs access to the serial ports (`dialout` group)
+and USB-TMC devices.
+
+## Configuration
+
+```sh
+cp bench.example.toml bench.toml
+```
+
+Each instrument needs a `class` (a driver class name like `Keithley2000` or
+`DP832`) and an `address` (serial port, `/dev/usbtmc*` or IP address). Use
+`/dev/serial/by-id/...` paths so the ports don't change between reboots.
+
+Per instrument, `deny`/`allow` restrict the callable driver commands and
+`allow_raw = false` disables raw SCPI access.
+
+Validate the config without connecting to anything:
+
+```sh
+.venv/bin/scpi-mcp --config bench.toml --check
+```
+
+## Running
+
+Clients authenticate with a bearer token taken from an environment variable
+(`SCPI_MCP_TOKEN` by default). The server refuses to listen on a network
+address without one.
+
+```sh
+export SCPI_MCP_TOKEN=$(python3 -c "import secrets; print(secrets.token_urlsafe(32))")
+.venv/bin/scpi-mcp --config bench.toml
+```
+
+The MCP endpoint is `http://<host>:8000/mcp`. Set `allowed_hosts` in `[server]`
+to the host names clients use (e.g. `["raspberrypi.local:*"]`) to enable DNS
+rebinding protection. For access outside the local network use a VPN
+(WireGuard, Tailscale) or a TLS reverse proxy, don't expose the port directly.
+
+## Connecting a client
+
+OpenCode (`opencode.json`):
+
+```json
+{
+  "mcp": {
+    "bench": {
+      "type": "remote",
+      "url": "http://raspberrypi.local:8000/mcp",
+      "headers": { "Authorization": "Bearer <token>" }
+    }
+  }
+}
+```
+
+Claude Code:
+
+```sh
+claude mcp add --transport http bench http://raspberrypi.local:8000/mcp \
+    --header "Authorization: Bearer <token>"
+```
