@@ -26,6 +26,9 @@ class ServerConfig:
     # Host headers accepted by the HTTP transport, empty disables the check
     allowed_hosts: list[str] = field(default_factory=list)
     log_level: str = "INFO"
+    # directory for captured waveforms and how many captures to keep
+    capture_dir: str = "captures"
+    capture_keep: int = 100
     # extra modules to import so their SCPI subclasses become available
     modules: list[str] = field(default_factory=list)
 
