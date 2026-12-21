@@ -8,12 +8,14 @@ from contextlib import asynccontextmanager
 from typing import Any, Optional
 
 from mcp.server import MCPServer
-from mcp.server.mcpserver.exceptions import ToolError
+from mcp.server.mcpserver.exceptions import ResourceNotFoundError, ToolError
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import ToolAnnotations
-from starlette.responses import JSONResponse
+from starlette.requests import Request
+from starlette.responses import FileResponse, JSONResponse, Response
 
 from . import __version__
+from .captures import CaptureError, CaptureStore
 from .config import LOOPBACK_HOSTS, Config
 from .schema import bind_arguments, command_schema, return_schema, to_json
 from .session import Bench, Instrument, InstrumentError
@@ -33,6 +35,11 @@ query the instrument, pass it to change the setting.
 If no driver command exists, use scpi_query / scpi_write with raw SCPI from the
 instrument's programming manual, then check scpi_errors.
 
+Instruments with "waveforms": true in list_instruments can capture waveforms
+with capture_waveform. It stores the full capture on the server and returns a
+summary (min/max/rms/frequency); inspect details with get_capture, which
+returns a time window reduced to a manageable number of points.
+
 Values are SI units (V, A, W, Hz, s, Ohm) unless a docstring says otherwise.
 Commands that switch outputs or change voltages/currents act on real hardware:
 check the current state first and confirm with the user before enabling outputs.
@@ -51,7 +58,7 @@ def _fail(e: Exception) -> ToolError:
         return ToolError(
             f"instrument did not answer in time ({e}); the connection was reset"
         )
-    if isinstance(e, (InstrumentError, ValueError)):
+    if isinstance(e, (InstrumentError, CaptureError, ValueError)):
         return ToolError(str(e))
     logger.exception("tool failed")
     return ToolError(f"{type(e).__name__}: {e}")
@@ -81,6 +88,8 @@ def build_server(config: Config, bench: Bench) -> MCPServer:
         finally:
             bench.close()
 
+    store = CaptureStore(config.server.capture_dir, config.server.capture_keep)
+
     mcp = MCPServer(
         "scpi-bench",
         version=__version__,
@@ -104,6 +113,7 @@ def build_server(config: Config, bench: Bench) -> MCPServer:
                 "description": instrument.config.description,
                 "address": instrument.config.address,
                 "allow_raw": instrument.config.allow_raw,
+                "waveforms": hasattr(instrument.cls, "read_waveform"),
             }
             if identify:
                 try:
@@ -214,6 +224,68 @@ def build_server(config: Config, bench: Bench) -> MCPServer:
             return _raw_instrument(bench, instrument).run(read)
         except Exception as e:
             raise _fail(e) from None
+
+    @mcp.tool(annotations=WRITES)
+    def capture_waveform(
+        instrument: str, args: Optional[dict[str, Any]] = None
+    ) -> dict[str, Any]:
+        """Capture a waveform and store it on the server.
+
+        `args` are passed to the driver's read_waveform command, e.g.
+        {"channel": 1} or {"channel": 2, "points": 4000}; see
+        describe_command(instrument, "read_waveform"). Returns the capture id,
+        time base and a summary (min, max, peak_to_peak, mean, rms, frequency,
+        duty_cycle). Use get_capture to look at the samples.
+        """
+        try:
+            inst = bench[instrument]
+            cmd = inst.command("read_waveform")
+            kwargs = bind_arguments(cmd, args or {})
+            waveform = inst.call(cmd, kwargs)
+            meta = store.save(instrument, waveform)
+        except Exception as e:
+            raise _fail(e) from None
+        return {**meta, "download": f"/captures/{meta['id']}.csv"}
+
+    @mcp.tool(annotations=READ_ONLY)
+    def get_capture(
+        capture_id: str,
+        start: Optional[float] = None,
+        stop: Optional[float] = None,
+        max_points: int = 500,
+    ) -> dict[str, Any]:
+        """Return the samples of a stored capture as [time, value] pairs.
+
+        `start`/`stop` select a time window (in the capture's x unit, usually s).
+        Windows with more than `max_points` samples (at most 5000) are reduced
+        keeping the minimum and maximum of each interval, so peaks and glitches
+        stay visible. The summary covers the selected window.
+        """
+        try:
+            return store.window(capture_id, start, stop, min(max(max_points, 2), 5000))
+        except Exception as e:
+            raise _fail(e) from None
+
+    @mcp.tool(annotations=READ_ONLY)
+    def list_captures(limit: int = 20) -> list[dict[str, Any]]:
+        """List stored captures, newest first, with their summaries."""
+        return store.list()[:limit]
+
+    @mcp.resource("capture://{capture_id}", mime_type="text/csv")
+    def capture_csv(capture_id: str) -> str:
+        """Full samples of a capture as CSV (time,value)."""
+        try:
+            return store.csv_path(capture_id).read_text()
+        except CaptureError as e:
+            raise ResourceNotFoundError(str(e)) from None
+
+    @mcp.custom_route("/captures/{capture_id}.csv", methods=["GET"])
+    async def download_capture(request: Request) -> Response:
+        try:
+            path = store.csv_path(request.path_params["capture_id"])
+        except CaptureError as e:
+            return JSONResponse({"error": str(e)}, status_code=404)
+        return FileResponse(path, media_type="text/csv", filename=path.name)
 
     @mcp.tool(annotations=READ_ONLY)
     def disconnect(instrument: str) -> str:
