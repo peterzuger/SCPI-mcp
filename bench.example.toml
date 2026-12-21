@@ -16,6 +16,9 @@ token_env = "SCPI_MCP_TOKEN"
 # ["raspberrypi.local:*", "192.168.1.20:*"]; empty disables the check
 allowed_hosts = []
 log_level = "INFO"
+# captured waveforms, the newest `capture_keep` are kept
+capture_dir = "captures"
+capture_keep = 100
 
 [instruments.dmm]
 class = "Keithley2000"
@@ -32,10 +35,17 @@ description = "Rigol DP832 triple output power supply"
 # driver methods that must not be called through MCP
 deny = ["license_set"]
 
-# [instruments.scope]
-# class = "HP54602"
-# address = "/dev/ttyUSB1"
-# timeout = 10.0
-# description = "HP 54602B 4 channel oscilloscope"
+[instruments.scope]
+class = "HP54600"
+address = "/dev/serial/by-id/usb-Prolific_Technology_Inc._USB-Serial_Controller-if00-port0"
+baudrate = 19200
+timeout = 10.0
+description = "HP 54600B 2 channel 100 MHz oscilloscope"
 # print_to_file writes to a path on the server
-# deny = ["print_to_file"]
+deny = ["print_to_file"]
+
+[instruments.awg]
+class = "AFG2112"
+address = "/dev/serial/by-id/usb-GW-Instek_AFG-2000-if00"
+timeout = 5.0
+description = "GW Instek AFG-2112 12 MHz arbitrary function generator"
