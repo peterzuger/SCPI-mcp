@@ -1,0 +1,41 @@
+# Copy to bench.toml and adjust the addresses.
+#
+# Addresses are passed to SCPI.device.make_device():
+#   /dev/ttyUSB0, /dev/serial/by-id/...  serial port
+#   /dev/usbtmc0                         USB-TMC
+#   192.168.1.50                         TCP (needs `port`, DP800 defaults to 5555)
+
+[server]
+host = "0.0.0.0"
+port = 8000
+path = "/mcp"
+# clients must send "Authorization: Bearer <token>", the token is read from
+# this environment variable
+token_env = "SCPI_MCP_TOKEN"
+# Host headers the server answers to (DNS rebinding protection), e.g.
+# ["raspberrypi.local:*", "192.168.1.20:*"]; empty disables the check
+allowed_hosts = []
+log_level = "INFO"
+
+[instruments.dmm]
+class = "Keithley2000"
+address = "/dev/ttyUSB0"
+baudrate = 4800
+timeout = 5.0
+description = "Keithley 2000 6.5 digit multimeter"
+
+[instruments.psu]
+class = "DP832"
+address = "192.168.1.50"
+timeout = 5.0
+description = "Rigol DP832 triple output power supply"
+# driver methods that must not be called through MCP
+deny = ["license_set"]
+
+# [instruments.scope]
+# class = "HP54602"
+# address = "/dev/ttyUSB1"
+# timeout = 10.0
+# description = "HP 54602B 4 channel oscilloscope"
+# print_to_file writes to a path on the server
+# deny = ["print_to_file"]
