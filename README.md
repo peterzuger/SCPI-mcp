@@ -19,10 +19,26 @@ are discovered automatically, so a new driver is usable without changes here.
 | `scpi_query`       | Raw SCPI query (text or binary block)                     |
 | `scpi_write`       | Raw SCPI command                                          |
 | `scpi_errors`      | Read and clear the error queue (`SYST:ERR?`)              |
+| `capture_waveform` | Capture and store a waveform, returns a summary           |
+| `get_capture`      | Samples of a stored capture, windowed and decimated       |
+| `list_captures`    | Stored captures with their summaries                      |
 | `disconnect`       | Close an instrument connection, the next call reconnects  |
 
 Calls to the same instrument are serialized. After a timeout or communication
 error the connection is closed and reopened by the next call.
+
+## Waveforms
+
+Drivers with a `read_waveform()` method (currently the HP 54600 series) can
+capture waveforms. Captures are stored in `capture_dir` (default `captures/`,
+the newest `capture_keep` are kept) as CSV with a JSON summary: min, max,
+peak to peak, mean, RMS and a frequency/duty cycle estimate.
+
+The model gets the summary from `capture_waveform` and can zoom in with
+`get_capture`, which reduces large windows to min/max pairs per interval so
+peaks survive. The full data is available as the MCP resource
+`capture://<id>` and as a download from `http://<host>:8000/captures/<id>.csv`
+(same bearer token).
 
 ## Installation
 
