@@ -38,6 +38,8 @@ class Instrument:
         self._lock = threading.Lock()
         self._driver: Optional[SCPI] = None
         self.identification: Optional[str] = None
+        # a late response may arrive on the next connection
+        self._synchronize = False
 
     @property
     def name(self) -> str:
@@ -83,6 +85,11 @@ class Instrument:
                 logger.warning("closing %s failed: %s", self.name, e)
             self._driver = None
 
+    def _reset(self):
+        """Disconnect after an error and synchronize on the next connection."""
+        self._disconnect()
+        self._synchronize = True
+
     def run(self, fn: Callable[[SCPI], T]) -> T:
         """Run `fn(driver)` while holding the instrument lock."""
         if not self._lock.acquire(timeout=self.config.lock_timeout):
@@ -90,12 +97,15 @@ class Instrument:
         try:
             driver = self._connect()
             try:
+                if self._synchronize:
+                    driver.synchronize()
+                    self._synchronize = False
                 return fn(driver)
             except OSError:
                 # timeouts and serial/socket errors leave the connection in an
                 # unknown state (e.g. a late response still in the buffer)
                 logger.warning("communication error on %s, resetting", self.name)
-                self._disconnect()
+                self._reset()
                 raise
         finally:
             self._lock.release()
@@ -107,7 +117,14 @@ class Instrument:
         """Read and clear the error queue."""
 
         def read(driver):
-            errors = read_errors(driver, limit)
+            messages = driver.device.messages
+            try:
+                errors = read_errors(driver, limit)
+            except ValueError:
+                # not an error but the response to an earlier query
+                if driver.device.messages != messages:
+                    self._reset()
+                raise
             return errors
 
         return self.run(read)
