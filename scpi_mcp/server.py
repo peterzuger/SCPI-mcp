@@ -183,6 +183,9 @@ def build_server(config: Config, bench: Bench) -> MCPServer:
         The error queue is read after the command: errors it caused fail the
         call. "earlier_errors" in the response lists errors that may stem from
         something before it, e.g. raw SCPI access or the front panel.
+
+        Readings of 9.9e37, -9.9e37 or 9.91e37 mean overload or no valid
+        measurement.
         """
         try:
             inst = bench[instrument]
@@ -239,10 +242,11 @@ def build_server(config: Config, bench: Bench) -> MCPServer:
         """Capture a waveform and store it on the server.
 
         `args` are passed to the driver's read_waveform command, e.g.
-        {"channel": 1} or {"channel": 2, "points": 4000}; see
+        {"channel": 1} or {"channel": 2, "points": 2000}; see
         describe_command(instrument, "read_waveform"). Returns the capture id,
         time base and a summary (min, max, peak_to_peak, mean, rms, frequency,
-        duty_cycle). Use get_capture to look at the samples.
+        duty_cycle). Use get_capture to look at the samples. "earlier_errors" has
+        the same meaning as for call.
         """
         try:
             inst = bench[instrument]
