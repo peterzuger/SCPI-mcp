@@ -72,7 +72,11 @@ def type_schema(tp) -> dict[str, Any]:
         if tp is str:
             return {"type": "string"}
         if tp in (bytes, bytearray):
-            return {"type": "string", "contentEncoding": "base64"}
+            return {
+                "type": "string",
+                "contentEncoding": "base64",
+                "description": "base64 encoded bytes",
+            }
         if dataclasses.is_dataclass(tp):
             return _dataclass_schema(tp)
     return {}
@@ -227,9 +231,10 @@ def from_json(tp, value):
                 return value
             raise ValueError(f"expected a string, got {value!r}")
         if tp in (bytes, bytearray):
-            if isinstance(value, str):
+            try:
                 return tp(base64.b64decode(value, validate=True))
-            raise ValueError("expected a base64 encoded string")
+            except (ValueError, TypeError) as e:
+                raise ValueError(f"expected a base64 encoded string ({e})") from None
         if dataclasses.is_dataclass(tp):
             return _dataclass(tp, value)
     return value
