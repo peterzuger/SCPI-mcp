@@ -345,7 +345,9 @@ class BearerTokenMiddleware:
     async def __call__(self, scope, receive, send):
         if scope["type"] == "http":
             headers = dict(scope["headers"])
-            if not hmac.compare_digest(headers.get(b"authorization", b""), self.expected):
+            if not hmac.compare_digest(
+                headers.get(b"authorization", b""), self.expected
+            ):
                 response = JSONResponse(
                     {"error": "unauthorized"},
                     status_code=401,
@@ -375,6 +377,8 @@ def build_app(config: Config, mcp: MCPServer):
     )
     token = config.server.token
     if token is None:
-        logger.warning("no token set in $%s, the server is unprotected", config.server.token_env)
+        logger.warning(
+            "no token set in $%s, the server is unprotected", config.server.token_env
+        )
         return app
     return BearerTokenMiddleware(app, token)
