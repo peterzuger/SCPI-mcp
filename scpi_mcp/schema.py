@@ -244,10 +244,18 @@ def _dataclass(cls, value):
     if not isinstance(value, dict):
         raise ValueError(f"expected an object for {cls.__name__}, got {value!r}")
     hints = _field_hints(cls)
-    names = {f.name for f in dataclasses.fields(cls)}
-    unknown = set(value) - names
+    schema = _dataclass_schema(cls)
+    names = list(schema["properties"])
+    unknown = set(value) - set(names)
     if unknown:
-        raise ValueError(f"{cls.__name__} has no fields {sorted(unknown)}")
+        raise ValueError(
+            f"{cls.__name__} has no fields {sorted(unknown)}, valid: {names}"
+        )
+    missing = [name for name in schema.get("required", []) if name not in value]
+    if missing:
+        raise ValueError(
+            f"{cls.__name__} is missing required fields {missing}, valid: {names}"
+        )
     return cls(**{k: from_json(hints.get(k, Any), v) for k, v in value.items()})
 
 
