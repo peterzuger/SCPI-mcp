@@ -79,15 +79,6 @@ def _raw_instrument(bench: Bench, name: str) -> Instrument:
     return instrument
 
 
-def _error_code(response: str) -> int:
-    if "no error" in response.lower():
-        return 0  # some instruments answer just "No Error"
-    try:
-        return int(response.split(",", 1)[0])
-    except ValueError:
-        return -1
-
-
 def _sleep(config: Config, seconds: float):
     """Sleep `seconds`, rejecting durations above `sleep_max`."""
     maximum = config.server.sleep_max
@@ -228,18 +219,8 @@ def build_server(config: Config, bench: Bench) -> MCPServer:
 
         Returns the queued errors, an empty list means no errors.
         """
-
-        def read(driver) -> list[str]:
-            errors = []
-            for _ in range(limit):
-                response = driver.scpi_query("SYST:ERR?")
-                if _error_code(response) == 0:
-                    break
-                errors.append(response)
-            return errors
-
         try:
-            return _raw_instrument(bench, instrument).run(read)
+            return _raw_instrument(bench, instrument).errors(limit)
         except Exception as e:
             raise _fail(e) from None
 

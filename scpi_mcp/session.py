@@ -19,6 +19,11 @@ class InstrumentError(Exception):
     pass
 
 
+def read_errors(driver: SCPI, limit: int = 20) -> list[str]:
+    """Read and clear the error queue of the instrument."""
+    return [f'{code},"{message}"' for code, message in driver.system_errors(limit)]
+
+
 class Instrument:
     """A configured instrument, connected on first use.
 
@@ -97,6 +102,15 @@ class Instrument:
 
     def call(self, command: Command, kwargs: dict):
         return self.run(lambda driver: command.function(driver, **kwargs))
+
+    def errors(self, limit: int = 20) -> list[str]:
+        """Read and clear the error queue."""
+
+        def read(driver):
+            errors = read_errors(driver, limit)
+            return errors
+
+        return self.run(read)
 
     def identify(self) -> str:
         self.identification = self.run(lambda driver: driver.identification())
