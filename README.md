@@ -22,10 +22,15 @@ are discovered automatically, so a new driver is usable without changes here.
 | `capture_waveform` | Capture and store a waveform, returns a summary           |
 | `get_capture`      | Samples of a stored capture, windowed and decimated       |
 | `list_captures`    | Stored captures with their summaries                      |
+| `sleep`            | Sleep between calls, e.g. to wait for an output to settle |
 | `disconnect`       | Close an instrument connection, the next call reconnects  |
 
 Calls to the same instrument are serialized. After a timeout or communication
 error the connection is closed and reopened by the next call.
+
+Outputs often need time to settle after a voltage or current change. Use
+`sleep` between a setting call and the following measurement; its duration is
+capped by `sleep_max` in `[server]` (default 60 s).
 
 ## Waveforms
 

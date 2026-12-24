@@ -19,6 +19,8 @@ log_level = "INFO"
 # captured waveforms, the newest `capture_keep` are kept
 capture_dir = "captures"
 capture_keep = 100
+# longest duration the sleep tool accepts, in seconds
+sleep_max = 60
 
 [instruments.dmm]
 class = "Keithley2000"

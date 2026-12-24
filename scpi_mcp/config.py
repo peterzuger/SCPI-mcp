@@ -29,6 +29,8 @@ class ServerConfig:
     # directory for captured waveforms and how many captures to keep
     capture_dir: str = "captures"
     capture_keep: int = 100
+    # longest duration the sleep tool accepts, in seconds
+    sleep_max: float = 60.0
     # extra modules to import so their SCPI subclasses become available
     modules: list[str] = field(default_factory=list)
 
@@ -90,6 +92,8 @@ def _server(data: dict) -> ServerConfig:
         raise ConfigError(f"[server]: {e}") from None
     if not server.path.startswith("/"):
         raise ConfigError("[server] path must start with '/'")
+    if server.sleep_max <= 0:
+        raise ConfigError("[server] sleep_max must be positive")
     return server
 
 

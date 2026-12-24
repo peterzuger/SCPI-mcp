@@ -3,6 +3,7 @@
 
 import hmac
 import logging
+import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any, Optional
@@ -43,11 +44,18 @@ returns a time window reduced to a manageable number of points.
 Values are SI units (V, A, W, Hz, s, Ohm) unless a docstring says otherwise.
 Commands that switch outputs or change voltages/currents act on real hardware:
 check the current state first and confirm with the user before enabling outputs.
+
+An output often needs time to settle after its voltage or current changes.
+Use the sleep tool between a setting call and the following measurement.
 """
 
 READ_ONLY = ToolAnnotations(read_only_hint=True, open_world_hint=False)
 WRITES = ToolAnnotations(
     read_only_hint=False, destructive_hint=True, open_world_hint=False
+)
+# not marked read-only, clients may run read-only tools in parallel
+SLEEPS = ToolAnnotations(
+    read_only_hint=False, destructive_hint=False, open_world_hint=False
 )
 
 
@@ -78,6 +86,16 @@ def _error_code(response: str) -> int:
         return int(response.split(",", 1)[0])
     except ValueError:
         return -1
+
+
+def _sleep(config: Config, seconds: float):
+    """Sleep `seconds`, rejecting durations above `sleep_max`."""
+    maximum = config.server.sleep_max
+    if seconds <= 0:
+        raise ValueError(f"seconds must be positive (got {seconds})")
+    if seconds > maximum:
+        raise ValueError(f"seconds must be at most {maximum} (got {seconds})")
+    time.sleep(seconds)
 
 
 def build_server(config: Config, bench: Bench) -> MCPServer:
@@ -286,6 +304,21 @@ def build_server(config: Config, bench: Bench) -> MCPServer:
         except CaptureError as e:
             return JSONResponse({"error": str(e)}, status_code=404)
         return FileResponse(path, media_type="text/csv", filename=path.name)
+
+    @mcp.tool(annotations=SLEEPS)
+    def sleep(seconds: float) -> dict[str, Any]:
+        """Sleep `seconds` to wait between calls.
+
+        Instruments often need time to settle after a setting changes, e.g. a
+        power supply output after a voltage change: sleep between the setting
+        call and the following measurement. At most `sleep_max` seconds
+        ([server] config, default 60).
+        """
+        try:
+            _sleep(config, seconds)
+        except Exception as e:
+            raise _fail(e) from None
+        return {"slept": seconds}
 
     @mcp.tool(annotations=READ_ONLY)
     def disconnect(instrument: str) -> str:
