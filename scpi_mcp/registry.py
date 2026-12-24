@@ -6,6 +6,7 @@ import inspect
 import logging
 import pkgutil
 import typing
+from collections.abc import Iterator
 from dataclasses import dataclass
 from functools import cache
 from typing import Any, Callable
@@ -93,11 +94,14 @@ def commands(cls: type) -> dict[str, Command]:
         function = getattr(cls, name)
         if not inspect.isfunction(function):
             continue
+        hints = _type_hints(function)
+        if typing.get_origin(hints.get("return")) is Iterator:
+            continue  # only usable from python
         result[name] = Command(
             name=name,
             function=function,
             signature=inspect.signature(function),
-            hints=_type_hints(function),
+            hints=hints,
             doc=inspect.getdoc(function) or "",
         )
     return result
