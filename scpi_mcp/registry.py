@@ -85,10 +85,10 @@ def _type_hints(function: Callable) -> dict[str, Any]:
 
 @cache
 def commands(cls: type) -> dict[str, Command]:
-    """Return the public methods of driver class `cls` by name."""
+    """Return the public methods `cls` supports by name."""
     result = {}
     for name in sorted(dir(cls)):
-        if name.startswith("_"):
+        if name.startswith("_") or name in cls.UNSUPPORTED:
             continue
         function = getattr(cls, name)
         if not inspect.isfunction(function):
