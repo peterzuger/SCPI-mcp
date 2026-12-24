@@ -3,7 +3,7 @@
 
 import logging
 import threading
-from typing import Callable, Optional, TypeVar
+from typing import Any, Callable, Optional, TypeVar
 
 from SCPI import SCPI
 
@@ -13,6 +13,20 @@ from .registry import Command, commands
 logger = logging.getLogger(__name__)
 
 T = TypeVar("T")
+
+
+# Commands without an error check: a query would block until a started
+# measurement is triggered, return the instrument to remote mode, or take
+# entries of the error queue the command is meant to return
+UNCHECKED = {
+    "initiate",
+    "digitize",
+    "trigger",
+    "system_local",
+    "system_error",
+    "system_errors",
+    "status_queue_next",
+}
 
 
 class InstrumentError(Exception):
@@ -40,6 +54,8 @@ class Instrument:
         self.identification: Optional[str] = None
         # a late response may arrive on the next connection
         self._synchronize = False
+        # the error queue may hold errors of something else than the last command
+        self._stale_errors = True
 
     @property
     def name(self) -> str:
@@ -84,6 +100,7 @@ class Instrument:
             except Exception as e:
                 logger.warning("closing %s failed: %s", self.name, e)
             self._driver = None
+        self._stale_errors = True
 
     def _reset(self):
         """Disconnect after an error and synchronize on the next connection."""
@@ -110,8 +127,14 @@ class Instrument:
         finally:
             self._lock.release()
 
-    def call(self, command: Command, kwargs: dict):
-        return self.run(lambda driver: command.function(driver, **kwargs))
+    def raw(self, fn: Callable[[SCPI], T]) -> T:
+        """Like `run()` for raw SCPI access, which is not checked for errors."""
+
+        def access(driver):
+            self._stale_errors = True
+            return fn(driver)
+
+        return self.run(access)
 
     def errors(self, limit: int = 20) -> list[str]:
         """Read and clear the error queue."""
@@ -125,9 +148,55 @@ class Instrument:
                 if driver.device.messages != messages:
                     self._reset()
                 raise
+            self._stale_errors = len(errors) >= limit
             return errors
 
         return self.run(read)
+
+    def call(self, command: Command, kwargs: dict) -> tuple[Any, list[str]]:
+        """Run `command` and check the error queue of the instrument.
+
+        Raises InstrumentError if the command caused errors. Returns the result
+        and errors that may have been queued before the command.
+        """
+
+        def call(driver):
+            stale, self._stale_errors = self._stale_errors, True
+            messages = driver.device.messages
+            try:
+                result = command.function(driver, **kwargs)
+            except ValueError:
+                # invalid arguments, or a response that couldn't be parsed because
+                # it belongs to an earlier query
+                if driver.device.messages != messages:
+                    self._reset()
+                else:
+                    self._stale_errors = stale
+                raise
+            if (
+                not self.config.check_errors
+                or "system_error" in driver.UNSUPPORTED
+                or command.name in UNCHECKED
+            ):
+                return result, []
+            try:
+                errors = read_errors(driver)
+            except (OSError, ValueError) as e:
+                logger.warning("error check on %s failed: %s", self.name, e)
+                self._reset()
+                raise InstrumentError(
+                    f"{command.name} was sent, but the error check failed ({e}); the "
+                    "result is not reliable, the connection was reset"
+                ) from None
+            self._stale_errors = False
+            if errors and not stale:
+                raise InstrumentError(
+                    f"{self.name} reported errors after {command.name}: "
+                    + "; ".join(errors)
+                )
+            return result, errors
+
+        return self.run(call)
 
     def identify(self) -> str:
         self.identification = self.run(lambda driver: driver.identification())

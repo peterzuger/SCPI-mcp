@@ -179,12 +179,20 @@ def build_server(config: Config, bench: Bench) -> MCPServer:
         `args` maps parameter names to JSON values as described by
         describe_command; enums are passed by member name. Returns
         {"result": <converted return value>}.
+
+        The error queue is read after the command: errors it caused fail the
+        call. "earlier_errors" in the response lists errors that may stem from
+        something before it, e.g. raw SCPI access or the front panel.
         """
         try:
             inst = bench[instrument]
             cmd = inst.command(command)
             kwargs = bind_arguments(cmd, args or {})
-            return {"result": to_json(inst.call(cmd, kwargs))}
+            result, errors = inst.call(cmd, kwargs)
+            response = {"result": to_json(result)}
+            if errors:
+                response["earlier_errors"] = errors
+            return response
         except Exception as e:
             raise _fail(e) from None
 
@@ -198,8 +206,8 @@ def build_server(config: Config, bench: Bench) -> MCPServer:
         try:
             inst = _raw_instrument(bench, instrument)
             if binary:
-                return to_json(inst.run(lambda d: d.scpi_query_binary(command)))
-            return inst.run(lambda d: d.scpi_query(command))
+                return to_json(inst.raw(lambda d: d.scpi_query_binary(command)))
+            return inst.raw(lambda d: d.scpi_query(command))
         except Exception as e:
             raise _fail(e) from None
 
@@ -208,7 +216,7 @@ def build_server(config: Config, bench: Bench) -> MCPServer:
         """Send a raw SCPI command that has no response. Check scpi_errors after."""
         try:
             inst = _raw_instrument(bench, instrument)
-            inst.run(lambda d: d.scpi_write(command))
+            inst.raw(lambda d: d.scpi_write(command))
             return "ok"
         except Exception as e:
             raise _fail(e) from None
@@ -240,11 +248,14 @@ def build_server(config: Config, bench: Bench) -> MCPServer:
             inst = bench[instrument]
             cmd = inst.command("read_waveform")
             kwargs = bind_arguments(cmd, args or {})
-            waveform = inst.call(cmd, kwargs)
+            waveform, errors = inst.call(cmd, kwargs)
             meta = store.save(instrument, waveform)
         except Exception as e:
             raise _fail(e) from None
-        return {**meta, "download": f"/captures/{meta['id']}.csv"}
+        response = {**meta, "download": f"/captures/{meta['id']}.csv"}
+        if errors:
+            response["earlier_errors"] = errors
+        return response
 
     @mcp.tool(annotations=READ_ONLY)
     def get_capture(

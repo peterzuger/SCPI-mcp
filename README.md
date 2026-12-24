@@ -72,7 +72,8 @@ Each instrument needs a `class` (a driver class name like `Keithley2000` or
 `/dev/serial/by-id/...` paths so the ports don't change between reboots.
 
 Per instrument, `deny`/`allow` restrict the callable driver commands and
-`allow_raw = false` disables raw SCPI access.
+`allow_raw = false` disables raw SCPI access. The error queue is read after every
+driver command and errors fail the call, `check_errors = false` disables this.
 
 Validate the config without connecting to anything:
 

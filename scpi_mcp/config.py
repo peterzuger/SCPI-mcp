@@ -51,6 +51,8 @@ class InstrumentConfig:
     # seconds to wait for another call on the same instrument to finish
     lock_timeout: float = 30.0
     allow_raw: bool = True
+    # read the error queue after every driver command
+    check_errors: bool = True
     # if non-empty only these driver methods can be called
     allow: list[str] = field(default_factory=list)
     deny: list[str] = field(default_factory=list)
