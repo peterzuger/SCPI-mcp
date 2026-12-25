@@ -16,6 +16,9 @@ from SCPI import SCPI as SCPIBase
 
 logger = logging.getLogger(__name__)
 
+# Raw SCPI access has its own tools, which respect `allow_raw`
+RAW = {"scpi_query", "scpi_query_binary", "scpi_write"}
+
 
 @dataclass(frozen=True)
 class Command:
@@ -89,7 +92,7 @@ def commands(cls: type) -> dict[str, Command]:
     """Return the public methods `cls` supports by name."""
     result = {}
     for name in sorted(dir(cls)):
-        if name.startswith("_") or name in cls.UNSUPPORTED:
+        if name.startswith("_") or name in RAW or name in cls.UNSUPPORTED:
             continue
         function = getattr(cls, name)
         if not inspect.isfunction(function):
