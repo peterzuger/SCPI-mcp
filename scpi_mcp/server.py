@@ -33,6 +33,10 @@ Workflow:
 Many commands are getters and setters at once: omit the value parameter to
 query the instrument, pass it to change the setting.
 
+Some commands take bulk data (e.g. arbitrary waveform points) from a file:
+their `file` parameter is a path on the server, so generate the values with
+code instead of passing them inline; describe_command shows the format.
+
 If no driver command exists, use scpi_query / scpi_write with raw SCPI from the
 instrument's programming manual, then check scpi_errors.
 
