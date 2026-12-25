@@ -26,7 +26,9 @@ are discovered automatically, so a new driver is usable without changes here.
 | `disconnect`       | Close an instrument connection, the next call reconnects  |
 
 Calls to the same instrument are serialized. After a timeout or communication
-error the connection is closed and reopened by the next call. `call` takes an
+error the connection is closed and reopened by the next call. Before that the
+error queue is read once, the error message then says why the instrument didn't
+answer (e.g. `-113,"Undefined header"` for an unknown query). `call` takes an
 optional `timeout` for commands that need longer than the connection timeout
 (e.g. a slow `read`).
 

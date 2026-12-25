@@ -46,6 +46,9 @@ class Instrument:
     connection is closed so the next call starts from a clean state.
     """
 
+    # s to wait for the error queue after a timeout
+    ERROR_TIMEOUT = 1.0
+
     def __init__(self, config: InstrumentConfig, cls: type[SCPI]):
         self.config = config
         self.cls = cls
@@ -107,6 +110,23 @@ class Instrument:
         self._disconnect()
         self._synchronize = True
 
+    def _errors_after_timeout(self, driver: SCPI, e: OSError) -> list[str]:
+        """Read the error queue after a timeout, it usually tells why a query
+        wasn't answered. Returns [] if that isn't possible."""
+        if (
+            not isinstance(e, TimeoutError)
+            or not self.config.check_errors
+            or "system_error" in driver.UNSUPPORTED
+        ):
+            return []
+        try:
+            with driver.device.use_timeout(self.ERROR_TIMEOUT):
+                return read_errors(driver, 5)
+        except Exception as error:
+            # still busy, or a late response instead of an error
+            logger.info("no error queue after the timeout on %s: %s", self.name, error)
+            return []
+
     def run(self, fn: Callable[[SCPI], T]) -> T:
         """Run `fn(driver)` while holding the instrument lock."""
         if not self._lock.acquire(timeout=self.config.lock_timeout):
@@ -118,11 +138,14 @@ class Instrument:
                     driver.synchronize()
                     self._synchronize = False
                 return fn(driver)
-            except OSError:
+            except OSError as e:
                 # timeouts and serial/socket errors leave the connection in an
                 # unknown state (e.g. a late response still in the buffer)
                 logger.warning("communication error on %s, resetting", self.name)
+                errors = self._errors_after_timeout(driver, e)
                 self._reset()
+                if errors:
+                    raise TimeoutError(f"{e}; error queue: {'; '.join(errors)}") from e
                 raise
         finally:
             self._lock.release()
