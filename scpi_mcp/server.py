@@ -181,8 +181,9 @@ def build_server(config: Config, bench: Bench) -> MCPServer:
         {"result": <converted return value>}.
 
         The error queue is read after the command: errors it caused fail the
-        call. "earlier_errors" in the response lists errors that may stem from
-        something before it, e.g. raw SCPI access or the front panel.
+        call. If the queue may hold older errors (after raw SCPI access, an
+        error or reconnecting) it is read before the command as well; these
+        are returned as "earlier_errors".
 
         Readings of 9.9e37, -9.9e37 or 9.91e37 mean overload or no valid
         measurement.

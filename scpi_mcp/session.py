@@ -157,11 +157,38 @@ class Instrument:
         """Run `command` and check the error queue of the instrument.
 
         Raises InstrumentError if the command caused errors. Returns the result
-        and errors that may have been queued before the command.
+        and errors that were queued before the command.
         """
+
+        def check(driver, when: str) -> list[str]:
+            try:
+                return read_errors(driver)
+            except (OSError, ValueError) as e:
+                logger.warning("error check on %s failed: %s", self.name, e)
+                self._reset()
+                state = (
+                    "was sent, but the error check failed"
+                    if when == "after"
+                    else "was not sent, the error check before it failed"
+                )
+                raise InstrumentError(
+                    f"{command.name} {state} ({e}); the result is not reliable, the "
+                    "connection was reset"
+                ) from None
 
         def call(driver):
             stale, self._stale_errors = self._stale_errors, True
+            checked = (
+                self.config.check_errors
+                and "system_error" not in driver.UNSUPPORTED
+                and command.name not in UNCHECKED
+            )
+            earlier = []
+            if checked and stale:
+                # empty the queue first, so that errors found after the command
+                # can only be caused by it
+                earlier = check(driver, "before")
+                stale = len(earlier) >= 20
             messages = driver.device.messages
             try:
                 result = command.function(driver, **kwargs)
@@ -173,28 +200,19 @@ class Instrument:
                 else:
                     self._stale_errors = stale
                 raise
-            if (
-                not self.config.check_errors
-                or "system_error" in driver.UNSUPPORTED
-                or command.name in UNCHECKED
-            ):
+            if not checked:
                 return result, []
-            try:
-                errors = read_errors(driver)
-            except (OSError, ValueError) as e:
-                logger.warning("error check on %s failed: %s", self.name, e)
-                self._reset()
-                raise InstrumentError(
-                    f"{command.name} was sent, but the error check failed ({e}); the "
-                    "result is not reliable, the connection was reset"
-                ) from None
+            errors = check(driver, "after")
             self._stale_errors = False
             if errors and not stale:
-                raise InstrumentError(
+                message = (
                     f"{self.name} reported errors after {command.name}: "
                     + "; ".join(errors)
                 )
-            return result, errors
+                if earlier:
+                    message += " (queued before it: " + "; ".join(earlier) + ")"
+                raise InstrumentError(message)
+            return result, earlier + errors
 
         return self.run(call)
 
