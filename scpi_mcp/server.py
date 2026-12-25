@@ -111,8 +111,16 @@ def build_server(config: Config, bench: Bench) -> MCPServer:
     def list_instruments(identify: bool = False) -> list[dict[str, Any]]:
         """List the configured instruments.
 
+        Each entry has name, driver class, description, address, `allow_raw`
+        (raw SCPI tools permitted), `waveforms` (capture_waveform supported) and
+        `connected` (the server has the connection open; false before the first
+        use and after an error or `disconnect`, the next call reconnects).
+
         With `identify` every instrument is queried for its *IDN? string, which
-        also verifies that it is reachable.
+        also verifies that it is reachable; one that doesn't answer gets `error`
+        instead, after its timeout. Without `identify` the `identification` of
+        the last successful query is repeated, it doesn't show that the
+        instrument is reachable now.
         """
         result = []
         for instrument in bench.instruments.values():
