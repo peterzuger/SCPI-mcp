@@ -26,7 +26,9 @@ are discovered automatically, so a new driver is usable without changes here.
 | `disconnect`       | Close an instrument connection, the next call reconnects  |
 
 Calls to the same instrument are serialized. After a timeout or communication
-error the connection is closed and reopened by the next call.
+error the connection is closed and reopened by the next call. `call` takes an
+optional `timeout` for commands that need longer than the connection timeout
+(e.g. a slow `read`).
 
 Outputs often need time to settle after a voltage or current change. Use
 `sleep` between a setting call and the following measurement; its duration is

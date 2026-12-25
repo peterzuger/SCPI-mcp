@@ -172,13 +172,21 @@ def build_server(config: Config, bench: Bench) -> MCPServer:
 
     @mcp.tool(annotations=WRITES)
     def call(
-        instrument: str, command: str, args: Optional[dict[str, Any]] = None
+        instrument: str,
+        command: str,
+        args: Optional[dict[str, Any]] = None,
+        timeout: Optional[float] = None,
     ) -> dict[str, Any]:
         """Run a driver command on an instrument.
 
         `args` maps parameter names to JSON values as described by
         describe_command; enums are passed by member name. Returns
         {"result": <converted return value>}.
+
+        `timeout` (s) raises the time the server waits for answers in this call
+        above the timeout of the connection (usually 5 s), e.g. for a `read`,
+        `fetch` or `wait` that takes longer. After a timeout the connection is
+        reset, which on some instruments aborts the running measurement.
 
         The error queue is read after the command: errors it caused fail the
         call. If the queue may hold older errors (after raw SCPI access, an
@@ -192,7 +200,7 @@ def build_server(config: Config, bench: Bench) -> MCPServer:
             inst = bench[instrument]
             cmd = inst.command(command)
             kwargs = bind_arguments(cmd, args or {})
-            result, errors = inst.call(cmd, kwargs)
+            result, errors = inst.call(cmd, kwargs, timeout)
             response = {"result": to_json(result)}
             if errors:
                 response["earlier_errors"] = errors

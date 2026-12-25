@@ -153,12 +153,17 @@ class Instrument:
 
         return self.run(read)
 
-    def call(self, command: Command, kwargs: dict) -> tuple[Any, list[str]]:
+    def call(
+        self, command: Command, kwargs: dict, timeout: Optional[float] = None
+    ) -> tuple[Any, list[str]]:
         """Run `command` and check the error queue of the instrument.
 
-        Raises InstrumentError if the command caused errors. Returns the result
-        and errors that were queued before the command.
+        `timeout` raises the timeout of the connection for this call. Raises
+        InstrumentError if the command caused errors. Returns the result and
+        errors that were queued before the command.
         """
+        if timeout is not None and timeout <= 0:
+            raise ValueError(f"timeout must be positive (got {timeout})")
 
         def check(driver, when: str) -> list[str]:
             try:
@@ -214,7 +219,11 @@ class Instrument:
                 raise InstrumentError(message)
             return result, earlier + errors
 
-        return self.run(call)
+        def call_with_timeout(driver):
+            with driver.device.minimum_timeout(timeout):
+                return call(driver)
+
+        return self.run(call if timeout is None else call_with_timeout)
 
     def identify(self) -> str:
         self.identification = self.run(lambda driver: driver.identification())
