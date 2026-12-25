@@ -237,11 +237,15 @@ def build_server(config: Config, bench: Bench) -> MCPServer:
 
     @mcp.tool(annotations=READ_ONLY)
     def scpi_errors(instrument: str, limit: int = 20) -> list[str]:
-        """Read and clear the instrument error queue (SYST:ERR?).
+        """Read up to `limit` entries of the instrument error queue (SYST:ERR?),
+        oldest first, and remove them.
 
-        Returns the queued errors, an empty list means no errors.
+        An empty list means no errors; if `limit` entries are returned there may
+        be more.
         """
         try:
+            if limit < 1:
+                raise ValueError(f"limit must be at least 1 (got {limit})")
             return _raw_instrument(bench, instrument).errors(limit)
         except Exception as e:
             raise _fail(e) from None
@@ -284,16 +288,22 @@ def build_server(config: Config, bench: Bench) -> MCPServer:
         `start`/`stop` select a time window (in the capture's x unit, usually s).
         Windows with more than `max_points` samples (at most 5000) are reduced
         keeping the minimum and maximum of each interval, so peaks and glitches
-        stay visible. The summary covers the selected window.
+        stay visible; fewer than `max_points` samples may be returned. The
+        summary covers the selected window.
         """
         try:
-            return store.window(capture_id, start, stop, min(max(max_points, 2), 5000))
+            if max_points < 2:
+                raise ValueError(f"max_points must be at least 2 (got {max_points})")
+            return store.window(capture_id, start, stop, min(max_points, 5000))
         except Exception as e:
             raise _fail(e) from None
 
     @mcp.tool(annotations=READ_ONLY)
     def list_captures(limit: int = 20) -> list[dict[str, Any]]:
-        """List stored captures, newest first, with their summaries."""
+        """List the newest `limit` stored captures, newest first, with their
+        summaries."""
+        if limit < 0:
+            raise ToolError(f"limit must not be negative (got {limit})")
         return store.list()[:limit]
 
     @mcp.resource("capture://{capture_id}", mime_type="text/csv")
