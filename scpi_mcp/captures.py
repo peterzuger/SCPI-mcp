@@ -12,14 +12,21 @@ from pathlib import Path
 from typing import Any, Optional
 
 ID_PATTERN = re.compile(r"^[A-Za-z0-9_.-]+$")
+# peak to peak in resolution steps below which a trace is taken as noise
+MIN_SIGNAL_STEPS = 8
 
 
 class CaptureError(Exception):
     pass
 
 
-def summarize(values: list[float], x_increment: float) -> dict[str, Any]:
-    """Basic statistics and a frequency estimate of a waveform."""
+def summarize(
+    values: list[float], x_increment: float, y_increment: Optional[float] = None
+) -> dict[str, Any]:
+    """Basic statistics and a frequency estimate of a waveform.
+
+    `y_increment` is the resolution of the values, if known.
+    """
     n = len(values)
     if n == 0:
         return {"points": 0}
@@ -37,18 +44,25 @@ def summarize(values: list[float], x_increment: float) -> dict[str, Any]:
         "rms": rms,
         "ac_rms": ac_rms,
     }
-    summary.update(_periodicity(values, x_increment, lo, hi))
+    summary.update(_periodicity(values, x_increment, y_increment, lo, hi))
     return summary
 
 
-def _periodicity(values, x_increment, lo, hi) -> dict[str, Any]:
+def _periodicity(values, x_increment, y_increment, lo, hi) -> dict[str, Any]:
     """Estimate frequency and duty cycle from mid level crossings.
 
     A hysteresis of 10% of the peak to peak value keeps noise from being
-    counted as crossings.
+    counted as crossings. A trace of only a few resolution steps (e.g. the
+    noise of an open input) has no frequency.
     """
     if hi - lo <= 0:
         return {}
+    if y_increment and hi - lo < MIN_SIGNAL_STEPS * y_increment:
+        return {
+            "frequency": None,
+            "note": "no signal, peak to peak is only "
+            f"{round((hi - lo) / y_increment)} resolution steps",
+        }
     mid = (hi + lo) / 2
     band = (hi - lo) * 0.1
     state = None
@@ -135,6 +149,7 @@ class CaptureStore:
             self.directory.mkdir(parents=True, exist_ok=True)
             stamp = time.strftime("%Y%m%d-%H%M%S")
             capture_id = f"{instrument}-{stamp}-{next(self._counter)}"
+            y_increment = getattr(waveform, "y_increment", None)
             meta = {
                 "id": capture_id,
                 "instrument": instrument,
@@ -144,7 +159,10 @@ class CaptureStore:
                 "x_origin": waveform.x_origin,
                 "x_unit": waveform.x_unit,
                 "y_unit": waveform.y_unit,
-                "summary": summarize(waveform.values, waveform.x_increment),
+                "y_increment": y_increment,
+                "summary": summarize(
+                    waveform.values, waveform.x_increment, y_increment
+                ),
             }
             with open(self._path(capture_id, ".csv"), "w", newline="") as f:
                 writer = csv.writer(f)
@@ -212,6 +230,8 @@ class CaptureStore:
             "y_unit": meta["y_unit"],
             "points_in_window": len(values),
             "decimated": len(samples) < len(values),
-            "summary": summarize(values, meta["x_increment"]),
+            "summary": summarize(
+                values, meta["x_increment"], meta.get("y_increment")
+            ),
             "samples": samples,
         }

@@ -277,12 +277,20 @@ def build_server(config: Config, bench: Bench) -> MCPServer:
         `args` are passed to the driver's read_waveform command, e.g.
         {"channel": 1} or {"channel": 2, "points": 2000}; see
         describe_command(instrument, "read_waveform"). Returns the capture id,
-        time base and a summary (min, max, peak_to_peak, mean, rms, frequency,
-        duty_cycle). Use get_capture to look at the samples. "earlier_errors" has
-        the same meaning as for call.
+        time base, a CSV `download` path and a summary: points, duration, min,
+        max, peak_to_peak, mean, rms, ac_rms and, if a periodic signal was
+        found, frequency, period, duty_cycle (%) and periods_measured
+        (otherwise frequency is null and a note says why, e.g. only noise).
+        Use get_capture to look at the samples. "earlier_errors" has the same
+        meaning as for call.
         """
         try:
             inst = bench[instrument]
+            if not hasattr(inst.cls, "read_waveform"):
+                raise InstrumentError(
+                    f"{instrument} can't capture waveforms "
+                    '("waveforms": false in list_instruments)'
+                )
             cmd = inst.command("read_waveform")
             kwargs = bind_arguments(cmd, args or {})
             waveform, errors = inst.call(cmd, kwargs)
