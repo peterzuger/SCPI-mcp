@@ -180,8 +180,13 @@ def build_server(config: Config, bench: Bench) -> MCPServer:
         """Run a driver command on an instrument.
 
         `args` maps parameter names to JSON values as described by
-        describe_command; enums are passed by member name. Returns
-        {"result": <converted return value>}.
+        describe_command; enums are passed by member name, flags as a list of
+        member names, bytes as a base64 string. Returns
+        {"result": <converted return value>}: enums by member name, flags as a
+        list of member names, tuples as lists, dataclasses as objects and bytes
+        as {"encoding": "base64", "length": n, "data": "..."}. A setter returns
+        the value it was given, not what the instrument made of it (ranges are
+        rounded up, values may be clamped): query again to check.
 
         `timeout` (s) raises the time the server waits for answers in this call
         above the timeout of the connection (usually 5 s), e.g. for a `read`,
@@ -191,7 +196,12 @@ def build_server(config: Config, bench: Bench) -> MCPServer:
         The error queue is read after the command: errors it caused fail the
         call. If the queue may hold older errors (after raw SCPI access, an
         error or reconnecting) it is read before the command as well; these
-        are returned as "earlier_errors".
+        are returned as "earlier_errors". Not checked: instruments without an
+        error queue (scpi_errors tells), and commands that start or
+        trigger a measurement or read the queue themselves (initiate, digitize,
+        trigger, system_local, system_error, system_errors,
+        status_queue_next); their errors appear as "earlier_errors" of the
+        next call.
 
         Readings of 9.9e37, -9.9e37 or 9.91e37 mean overload or no valid
         measurement.
