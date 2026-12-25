@@ -52,8 +52,10 @@ def _periodicity(values, x_increment, y_increment, lo, hi) -> dict[str, Any]:
     """Estimate frequency and duty cycle from mid level crossings.
 
     A hysteresis of 10% of the peak to peak value keeps noise from being
-    counted as crossings. A trace of only a few resolution steps (e.g. the
-    noise of an open input) has no frequency.
+    counted as crossings, and a level only counts if the next sample confirms
+    it: peak detect data alternate between minimum and maximum for one sample
+    at an edge. A trace of only a few resolution steps (e.g. the noise of an
+    open input) has no frequency.
     """
     if hi - lo <= 0:
         return {}
@@ -68,11 +70,12 @@ def _periodicity(values, x_increment, y_increment, lo, hi) -> dict[str, Any]:
     state = None
     rising, falling = [], []
     for i, v in enumerate(values):
-        if v > mid + band:
+        following = values[i + 1] if i + 1 < len(values) else v
+        if v > mid + band and following > mid - band:
             if state is False:
                 rising.append(i)
             state = True
-        elif v < mid - band:
+        elif v < mid - band and following < mid + band:
             if state is True:
                 falling.append(i)
             state = False
