@@ -63,6 +63,10 @@ class Instrument:
         self._synchronize = False
         # the error queue may hold errors of something else than the last command
         self._stale_errors = True
+        # the last command was not checked and may still be running: reading
+        # the queue before the next command could block (e.g. the 34401A holds
+        # DSR low while it measures), so check only after it
+        self._after_unchecked = False
 
     @property
     def name(self) -> str:
@@ -108,6 +112,7 @@ class Instrument:
                 logger.warning("closing %s failed: %s", self.name, e)
             self._driver = None
         self._stale_errors = True
+        self._after_unchecked = False
 
     def _reset(self):
         """Disconnect after an error and synchronize on the next connection."""
@@ -204,14 +209,14 @@ class Instrument:
             except (OSError, ValueError) as e:
                 logger.warning("error check on %s failed: %s", self.name, e)
                 self._reset()
-                state = (
-                    "was sent, but the error check failed"
-                    if when == "after"
-                    else "was not sent, the error check before it failed"
-                )
+                if when == "before":
+                    raise InstrumentError(
+                        f"{command.name} was not sent, the error check before it "
+                        f"failed ({e}); the connection was reset"
+                    ) from None
                 raise InstrumentError(
-                    f"{command.name} {state} ({e}); the result is not reliable, the "
-                    "connection was reset"
+                    f"{command.name} was sent, but the error check failed ({e}); the "
+                    "result is not reliable, the connection was reset"
                 ) from None
 
         def call(driver):
@@ -222,7 +227,7 @@ class Instrument:
                 and command.name not in UNCHECKED
             )
             earlier = []
-            if checked and stale:
+            if checked and stale and not self._after_unchecked:
                 # empty the queue first, so that errors found after the command
                 # can only be caused by it
                 earlier = check(driver, "before")
@@ -239,9 +244,12 @@ class Instrument:
                     self._stale_errors = stale
                 raise
             if not checked:
+                if command.name in UNCHECKED:
+                    self._after_unchecked = True
                 return result, []
             errors = check(driver, "after")
             self._stale_errors = False
+            self._after_unchecked = False
             if errors and not stale:
                 message = (
                     f"{self.name} reported errors after {command.name}: "
