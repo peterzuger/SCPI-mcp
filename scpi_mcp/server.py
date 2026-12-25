@@ -19,7 +19,7 @@ from . import __version__
 from .captures import CaptureError, CaptureStore
 from .config import LOOPBACK_HOSTS, Config
 from .schema import bind_arguments, command_schema, return_schema, to_json
-from .session import Bench, Instrument, InstrumentError
+from .session import Bench, BinaryResponseError, Instrument, InstrumentError
 
 logger = logging.getLogger(__name__)
 
@@ -220,6 +220,8 @@ def build_server(config: Config, bench: Bench) -> MCPServer:
             if binary:
                 return to_json(inst.raw(lambda d: d.scpi_query_binary(command)))
             return inst.raw(lambda d: d.scpi_query(command))
+        except BinaryResponseError as e:
+            raise ToolError(f"{e}, use binary=true for binary responses") from None
         except Exception as e:
             raise _fail(e) from None
 

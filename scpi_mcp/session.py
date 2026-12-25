@@ -33,6 +33,10 @@ class InstrumentError(Exception):
     pass
 
 
+class BinaryResponseError(ValueError):
+    pass
+
+
 def read_errors(driver: SCPI, limit: int = 20) -> list[str]:
     """Read and clear the error queue of the instrument."""
     return [f'{code},"{message}"' for code, message in driver.system_errors(limit)]
@@ -147,6 +151,12 @@ class Instrument:
                 if errors:
                     raise TimeoutError(f"{e}; error queue: {'; '.join(errors)}") from e
                 raise
+            except UnicodeDecodeError as e:
+                # the rest of a binary response is still coming
+                self._reset()
+                raise BinaryResponseError(
+                    f"response is not text ({e}); the connection was reset"
+                ) from None
         finally:
             self._lock.release()
 
