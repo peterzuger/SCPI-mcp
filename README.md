@@ -10,20 +10,21 @@ are discovered automatically, so a new driver is usable without changes here.
 
 ## Tools
 
-| Tool               | Purpose                                                   |
-|:-------------------|:----------------------------------------------------------|
-| `list_instruments` | Configured instruments, optionally with `*IDN?`           |
-| `list_commands`    | Driver commands of an instrument, filterable              |
-| `describe_command` | Documentation and JSON schema of a command's parameters   |
-| `call`             | Run a driver command                                      |
-| `scpi_query`       | Raw SCPI query (text or binary block)                     |
-| `scpi_write`       | Raw SCPI command                                          |
-| `scpi_errors`      | Read and clear the error queue (`SYST:ERR?`)              |
-| `capture_waveform` | Capture and store a waveform, returns a summary           |
-| `get_capture`      | Samples of a stored capture, windowed and decimated       |
-| `list_captures`    | Stored captures with their summaries                      |
-| `sleep`            | Sleep between calls, e.g. to wait for an output to settle |
-| `disconnect`       | Close an instrument connection, the next call reconnects  |
+| Tool                   | Purpose                                                    |
+|:-----------------------|:-----------------------------------------------------------|
+| `list_instruments`     | Configured instruments, optionally with `*IDN?`            |
+| `describe_instruments` | Driver documentation with instrument specific instructions |
+| `list_commands`        | Driver commands of an instrument, filterable               |
+| `describe_command`     | Documentation and JSON schema of a command's parameters    |
+| `call`                 | Run a driver command                                       |
+| `scpi_query`           | Raw SCPI query (text or binary block)                      |
+| `scpi_write`           | Raw SCPI command                                           |
+| `scpi_errors`          | Read and clear the error queue (`SYST:ERR?`)               |
+| `capture_waveform`     | Capture and store a waveform, returns a summary            |
+| `get_capture`          | Samples of a stored capture, windowed and decimated        |
+| `list_captures`        | Stored captures with their summaries                       |
+| `sleep`                | Sleep between calls, e.g. to wait for an output to settle  |
+| `disconnect`           | Close an instrument connection, the next call reconnects   |
 
 Calls to the same instrument are serialized. After a timeout or communication
 error the connection is closed and reopened by the next call. Before that the

@@ -18,6 +18,7 @@ from starlette.responses import FileResponse, JSONResponse, Response
 from . import __version__
 from .captures import CaptureError, CaptureStore
 from .config import LOOPBACK_HOSTS, Config
+from .registry import driver_doc
 from .schema import bind_arguments, command_schema, return_schema, to_json
 from .session import Bench, BinaryResponseError, Instrument, InstrumentError
 
@@ -28,6 +29,8 @@ Controls the lab instruments on an electronics bench through SCPI.
 
 Workflow:
 1. list_instruments to see what is connected.
+   Always call describe_instruments once before using the instruments: it
+   returns the instrument specific instructions of their drivers.
 2. list_commands / describe_command to find a driver command and its parameters.
 3. call to run it. Driver commands validate ranges and convert units/enums.
 Many commands are getters and setters at once: omit the value parameter to
@@ -146,6 +149,29 @@ def build_server(config: Config, bench: Bench) -> MCPServer:
             entry["connected"] = instrument.connected
             result.append(entry)
         return result
+
+    @mcp.tool(annotations=READ_ONLY)
+    def describe_instruments(instrument: Optional[str] = None) -> list[dict[str, Any]]:
+        """Show the driver documentation of the instruments.
+
+        Contains instrument specific instructions, read it once before using an
+        instrument. `instrument` limits the result to one instrument.
+        """
+        try:
+            instruments = (
+                [bench[instrument]] if instrument else bench.instruments.values()
+            )
+        except Exception as e:
+            raise _fail(e) from None
+        return [
+            {
+                "name": inst.name,
+                "class": inst.cls.__name__,
+                "description": inst.config.description,
+                "doc": driver_doc(inst.cls),
+            }
+            for inst in instruments
+        ]
 
     @mcp.tool(annotations=READ_ONLY)
     def list_commands(instrument: str, filter: Optional[str] = None) -> list[str]:

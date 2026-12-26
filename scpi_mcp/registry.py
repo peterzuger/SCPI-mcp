@@ -79,6 +79,20 @@ def driver_classes() -> dict[str, type]:
     return classes
 
 
+def driver_doc(cls: type) -> str:
+    """Return the docstring of driver class `cls` or an inherited one.
+
+    The generic docstring of the SCPI base class is left out.
+    """
+    for klass in cls.__mro__:
+        if klass is SCPIBase:
+            break
+        doc = klass.__dict__.get("__doc__")
+        if doc:
+            return inspect.cleandoc(doc)
+    return ""
+
+
 def _type_hints(function: Callable) -> dict[str, Any]:
     try:
         return typing.get_type_hints(function)
