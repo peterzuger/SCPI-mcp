@@ -11,6 +11,9 @@ from .config import LOOPBACK_HOSTS, ConfigError, load
 from .server import build_app, build_server
 from .session import Bench, InstrumentError
 
+# s to wait for open connections on Ctrl-C before cancelling them
+SHUTDOWN_TIMEOUT = 3
+
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="scpi-mcp", description=__doc__)
@@ -63,7 +66,12 @@ def main(argv=None) -> int:
 
     app = build_app(config, build_server(config, bench))
     uvicorn.run(
-        app, host=server.host, port=server.port, log_level=server.log_level.lower()
+        app,
+        host=server.host,
+        port=server.port,
+        log_level=server.log_level.lower(),
+        # connected clients can keep a connection open, don't wait for it forever
+        timeout_graceful_shutdown=SHUTDOWN_TIMEOUT,
     )
     return 0
 
