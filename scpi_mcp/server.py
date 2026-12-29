@@ -227,19 +227,22 @@ def build_server(config: Config, bench: Bench) -> MCPServer:
         rounded up, values may be clamped): query again to check.
 
         `timeout` (s) raises the time the server waits for answers in this call
-        above the timeout of the connection (usually 5 s), e.g. for a `read`,
-        `fetch` or `wait` that takes longer. After a timeout the connection is
-        reset, which on some instruments aborts the running measurement.
+        above the timeout of the connection (usually 5 s), e.g. for a `wait`
+        that takes longer. Commands with their own `timeout` parameter (e.g.
+        the multimeters' read, measure and fetch) take it in `args` instead;
+        read and measure already wait long enough for a single reading. After a
+        timeout the connection is reset, which on some instruments aborts the
+        running measurement.
 
         The error queue is read after the command: errors it caused fail the
         call. If the queue may hold older errors (after raw SCPI access, an
         error or reconnecting) it is read before the command as well; these
         are returned as "earlier_errors". Not checked: instruments without an
         error queue (scpi_errors tells), and commands that start or
-        trigger a measurement or read the queue themselves (initiate, digitize,
-        trigger, system_local, system_error, system_errors,
-        status_queue_next); their errors appear as "earlier_errors" of the
-        next call.
+        trigger a measurement, return to local or read the queue themselves
+        (initiate, digitize, trigger, local, system_local, system_error,
+        system_errors, status_queue_next); their errors appear as
+        "earlier_errors" of the next call.
 
         Readings of 9.9e37, -9.9e37 or 9.91e37 mean overload or no valid
         measurement.

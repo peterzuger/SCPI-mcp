@@ -22,6 +22,7 @@ UNCHECKED = {
     "initiate",
     "digitize",
     "trigger",
+    "local",
     "system_local",
     "system_error",
     "system_errors",

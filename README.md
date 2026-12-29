@@ -31,7 +31,9 @@ error the connection is closed and reopened by the next call. Before that the
 error queue is read once, the error message then says why the instrument didn't
 answer (e.g. `-113,"Undefined header"` for an unknown query). `call` takes an
 optional `timeout` for commands that need longer than the connection timeout
-(e.g. a slow `read`).
+(e.g. a slow `wait`). The multimeters' `read`, `measure` and `fetch` have
+their own `timeout` argument; `read` and `measure` wait at least 20 s by
+default, enough for a single reading.
 
 Outputs often need time to settle after a voltage or current change. Use
 `sleep` between a setting call and the following measurement; its duration is
@@ -73,7 +75,8 @@ cp bench.example.toml bench.toml
 ```
 
 Each instrument needs a `class` (a driver class name like `Keithley2000` or
-`DP832`) and an `address` (serial port, `/dev/usbtmc*` or IP address). Use
+`DP832`) and an `address` (serial port, `/dev/usbtmc*`, or a host name or IP
+address, optionally with the port as `host:5025`). Use
 `/dev/serial/by-id/...` paths so the ports don't change between reboots.
 
 Per instrument, `deny`/`allow` restrict the callable driver commands and
