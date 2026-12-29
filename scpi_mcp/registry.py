@@ -1,6 +1,7 @@
 #!/usr/bin/env python
 """Discovery of SCPI driver classes and their public methods."""
 
+import enum
 import importlib
 import inspect
 import logging
@@ -18,6 +19,8 @@ logger = logging.getLogger(__name__)
 
 # Raw SCPI access has its own tools, which respect `allow_raw`
 RAW = {"scpi_query", "scpi_query_binary", "scpi_write"}
+# Class constants not shown by describe_instruments
+CONSTANTS_HIDDEN = {"ERRORS", "UNSUPPORTED"}
 
 
 @dataclass(frozen=True)
@@ -91,6 +94,32 @@ def driver_doc(cls: type) -> str:
         if doc:
             return inspect.cleandoc(doc)
     return ""
+
+
+def driver_constants(cls: type) -> dict[str, Any]:
+    """Return the upper case class attributes of driver class `cls`, e.g. the
+    `RANGES` and `UNITS` tables docstrings refer to.
+
+    The generic `ERRORS` table and `UNSUPPORTED` (already hidden commands) are
+    left out, sets become lists in definition order.
+    """
+    result = {}
+    for name in sorted(dir(cls)):
+        if not name.isupper() or name.startswith("_") or name in CONSTANTS_HIDDEN:
+            continue
+        value = getattr(cls, name)
+        if callable(value):
+            continue
+        if isinstance(value, (set, frozenset)):
+            value = sorted(value, key=_definition_order)
+        result[name] = value
+    return result
+
+
+def _definition_order(value) -> Any:
+    if isinstance(value, enum.Enum):
+        return (0, value._sort_order_)
+    return (1, repr(value))
 
 
 def _type_hints(function: Callable) -> dict[str, Any]:

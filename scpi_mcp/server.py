@@ -18,7 +18,7 @@ from starlette.responses import FileResponse, JSONResponse, Response
 from . import __version__
 from .captures import CaptureError, CaptureStore
 from .config import LOOPBACK_HOSTS, Config
-from .registry import driver_doc
+from .registry import driver_constants, driver_doc
 from .schema import bind_arguments, command_schema, return_schema, to_json
 from .session import Bench, BinaryResponseError, Instrument, InstrumentError
 
@@ -155,7 +155,10 @@ def build_server(config: Config, bench: Bench) -> MCPServer:
         """Show the driver documentation of the instruments.
 
         Contains instrument specific instructions, read it once before using an
-        instrument. `instrument` limits the result to one instrument.
+        instrument. `constants` has the driver tables that docstrings refer to
+        by name, e.g. RANGES, THRESHOLD_RANGES, UNITS and READ_TIMEOUT (keys
+        and members of enums by name). `instrument` limits the result to one
+        instrument.
         """
         try:
             instruments = (
@@ -169,6 +172,7 @@ def build_server(config: Config, bench: Bench) -> MCPServer:
                 "class": inst.cls.__name__,
                 "description": inst.config.description,
                 "doc": driver_doc(inst.cls),
+                "constants": to_json(driver_constants(inst.cls)),
             }
             for inst in instruments
         ]

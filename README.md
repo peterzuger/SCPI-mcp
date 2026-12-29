@@ -13,7 +13,7 @@ are discovered automatically, so a new driver is usable without changes here.
 | Tool                   | Purpose                                                    |
 |:-----------------------|:-----------------------------------------------------------|
 | `list_instruments`     | Configured instruments, optionally with `*IDN?`            |
-| `describe_instruments` | Driver documentation with instrument specific instructions |
+| `describe_instruments` | Driver documentation and tables (ranges, units)            |
 | `list_commands`        | Driver commands of an instrument, filterable               |
 | `describe_command`     | Documentation and JSON schema of a command's parameters    |
 | `call`                 | Run a driver command                                       |
